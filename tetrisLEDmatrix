@@ -1,0 +1,377 @@
+#include <Adafruit_NeoPixel.h>
+
+#define MATRIX_PIN   6
+#define JOY_X        A0
+#define JOY_Y        A1
+#define JOY_BTN      7
+
+#define WIDTH_PIXELS 16
+#define HEIGHT_PIXELS 16
+#define BLOCK_SIZE    2
+#define GRID_WIDTH    (WIDTH_PIXELS / BLOCK_SIZE)
+#define GRID_HEIGHT   (HEIGHT_PIXELS / BLOCK_SIZE)
+
+Adafruit_NeoPixel matrix(WIDTH_PIXELS * HEIGHT_PIXELS, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
+
+const byte shapes[7][4][4][4] = {
+  // I
+  {
+    {
+      {0,0,0,0},
+      {1,1,1,1},
+      {0,0,0,0},
+      {0,0,0,0}
+    },
+    {
+      {0,0,1,0},
+      {0,0,1,0},
+      {0,0,1,0},
+      {0,0,1,0}
+    },
+    {
+      {0,0,0,0},
+      {1,1,1,1},
+      {0,0,0,0},
+      {0,0,0,0}
+    },
+    {
+      {0,0,1,0},
+      {0,0,1,0},
+      {0,0,1,0},
+      {0,0,1,0}
+    }
+  },
+  // O
+  {
+    {
+      {0,0,0,0},
+      {0,1,1,0},
+      {0,1,1,0},
+      {0,0,0,0}
+    },
+    {
+      {0,0,0,0},
+      {0,1,1,0},
+      {0,1,1,0},
+      {0,0,0,0}
+    },
+    {
+      {0,0,0,0},
+      {0,1,1,0},
+      {0,1,1,0},
+      {0,0,0,0}
+    },
+    {
+      {0,0,0,0},
+      {0,1,1,0},
+      {0,1,1,0},
+      {0,0,0,0}
+    }
+  },
+  // T
+  {
+    {
+      {0,0,0,0},
+      {1,1,1,0},
+      {0,1,0,0},
+      {0,0,0,0}
+    },
+    {
+      {0,1,0,0},
+      {1,1,0,0},
+      {0,1,0,0},
+      {0,0,0,0}
+    },
+    {
+      {0,1,0,0},
+      {1,1,1,0},
+      {0,0,0,0},
+      {0,0,0,0}
+    },
+    {
+      {0,1,0,0},
+      {0,1,1,0},
+      {0,1,0,0},
+      {0,0,0,0}
+    }
+  },
+  // S
+  {
+    {
+      {0,0,0,0},
+      {0,1,1,0},
+      {1,1,0,0},
+      {0,0,0,0}
+    },
+    {
+      {1,0,0,0},
+      {1,1,0,0},
+      {0,1,0,0},
+      {0,0,0,0}
+    },
+    {
+      {0,0,0,0},
+      {0,1,1,0},
+      {1,1,0,0},
+      {0,0,0,0}
+    },
+    {
+      {1,0,0,0},
+      {1,1,0,0},
+      {0,1,0,0},
+      {0,0,0,0}
+    }
+  },
+  // Z
+  {
+    {
+      {0,0,0,0},
+      {1,1,0,0},
+      {0,1,1,0},
+      {0,0,0,0}
+    },
+    {
+      {0,1,0,0},
+      {1,1,0,0},
+      {1,0,0,0},
+      {0,0,0,0}
+    },
+    {
+      {0,0,0,0},
+      {1,1,0,0},
+      {0,1,1,0},
+      {0,0,0,0}
+    },
+    {
+      {0,1,0,0},
+      {1,1,0,0},
+      {1,0,0,0},
+      {0,0,0,0}
+    }
+  },
+  // J
+  {
+    {
+      {0,0,0,0},
+      {1,1,1,0},
+      {0,0,1,0},
+      {0,0,0,0}
+    },
+    {
+      {0,1,0,0},
+      {0,1,0,0},
+      {1,1,0,0},
+      {0,0,0,0}
+    },
+    {
+      {1,0,0,0},
+      {1,1,1,0},
+      {0,0,0,0},
+      {0,0,0,0}
+    },
+    {
+      {0,1,1,0},
+      {0,1,0,0},
+      {0,1,0,0},
+      {0,0,0,0}
+    }
+  },
+  // L
+  {
+    {
+      {0,0,0,0},
+      {1,1,1,0},
+      {1,0,0,0},
+      {0,0,0,0}
+    },
+    {
+      {1,1,0,0},
+      {0,1,0,0},
+      {0,1,0,0},
+      {0,0,0,0}
+    },
+    {
+      {0,0,1,0},
+      {1,1,1,0},
+      {0,0,0,0},
+      {0,0,0,0}
+    },
+    {
+      {0,1,0,0},
+      {0,1,0,0},
+      {0,1,1,0},
+      {0,0,0,0}
+    }
+  }
+};
+
+int grid[GRID_WIDTH][GRID_HEIGHT];  // 8x8 Tetris grid
+int currentShape = 0;
+int rotation = 0;
+int posX = 2;
+int posY = 0;
+unsigned long lastFall = 0;
+int fallDelay = 500;
+
+void setup() {
+  pinMode(JOY_BTN, INPUT_PULLUP);
+  matrix.begin();
+  matrix.setBrightness(40);
+  matrix.show();
+  clearGrid();
+}
+
+void loop() {
+  readJoystick();
+
+  if (millis() - lastFall > fallDelay) {
+    lastFall = millis();
+    if (!tryMove(posX, posY + 1, rotation)) {
+      placeBlock();
+      clearLines();
+      spawnNewBlock();
+    } else {
+      posY++;
+    }
+  }
+
+  drawGrid();
+  drawCurrentShape();
+  matrix.show();
+}
+
+void clearGrid() {
+  for (int x = 0; x < GRID_WIDTH; x++)
+    for (int y = 0; y < GRID_HEIGHT; y++)
+      grid[x][y] = 0;
+}
+
+void spawnNewBlock() {
+  currentShape = random(0, 7); // Only I and O for now
+  rotation = 0;
+  posX = 2;
+  posY = 0;
+
+  if (!tryMove(posX, posY, rotation)) {
+    // Game over
+    for (int i = 0; i < WIDTH_PIXELS * HEIGHT_PIXELS; i++) {
+      matrix.setPixelColor(i, matrix.Color(255, 0, 0));
+    }
+    matrix.show();
+    delay(2000);
+    clearGrid();
+  }
+}
+
+bool tryMove(int x, int y, int r) {
+  for (int i = 0; i < 4; i++)
+    for (int j = 0; j < 4; j++) {
+      if (shapes[currentShape][r][j][i]) {
+        int gx = x + i;
+        int gy = y + j;
+        if (gx < 0 || gx >= GRID_WIDTH || gy < 0 || gy >= GRID_HEIGHT) return false;
+        if (grid[gx][gy]) return false;
+      }
+    }
+  return true;
+}
+
+void placeBlock() {
+  for (int i = 0; i < 4; i++)
+    for (int j = 0; j < 4; j++) {
+      if (shapes[currentShape][rotation][j][i]) {
+        int gx = posX + i;
+        int gy = posY + j;
+        if (gx >= 0 && gx < GRID_WIDTH && gy >= 0 && gy < GRID_HEIGHT)
+          grid[gx][gy] = 1;
+      }
+    }
+}
+
+void clearLines() {
+  for (int y = 0; y < GRID_HEIGHT; y++) {
+    bool full = true;
+    for (int x = 0; x < GRID_WIDTH; x++) {
+      if (!grid[x][y]) {
+        full = false;
+        break;
+      }
+    }
+
+    if (full) {
+      // Clear line and shift down
+      for (int yy = y; yy > 0; yy--) {
+        for (int x = 0; x < GRID_WIDTH; x++) {
+          grid[x][yy] = grid[x][yy - 1];
+        }
+      }
+      for (int x = 0; x < GRID_WIDTH; x++) {
+        grid[x][0] = 0;
+      }
+    }
+  }
+}
+
+void drawGrid() {
+  matrix.clear();
+  for (int x = 0; x < GRID_WIDTH; x++) {
+    for (int y = 0; y < GRID_HEIGHT; y++) {
+      if (grid[x][y]) {
+        drawBlock(x, y, matrix.Color(0, 100, 255));
+      }
+    }
+  }
+}
+
+void drawCurrentShape() {
+  for (int i = 0; i < 4; i++)
+    for (int j = 0; j < 4; j++) {
+      if (shapes[currentShape][rotation][j][i]) {
+        int gx = posX + i;
+        int gy = posY + j;
+        if (gx >= 0 && gx < GRID_WIDTH && gy >= 0 && gy < GRID_HEIGHT)
+          drawBlock(gx, gy, matrix.Color(255, 255, 0));
+      }
+    }
+}
+
+void drawBlock(int x, int y, uint32_t color) {
+  int px = x * BLOCK_SIZE;
+  int py = y * BLOCK_SIZE;
+
+  for (int dx = 0; dx < BLOCK_SIZE; dx++) {
+    for (int dy = 0; dy < BLOCK_SIZE; dy++) {
+      int index = getIndex(px + dx, py + dy);
+      matrix.setPixelColor(index, color);
+    }
+  }
+}
+
+int getIndex(int x, int y) {
+  if (y % 2 == 0) return y * WIDTH_PIXELS + x;
+  else return y * WIDTH_PIXELS + (WIDTH_PIXELS - 1 - x);
+}
+
+void readJoystick() {
+  int xVal = analogRead(JOY_X);
+  int yVal = analogRead(JOY_Y);
+  static unsigned long lastInput = 0;
+
+  if (millis() - lastInput < 150) return; // debounce
+
+  if (xVal < 400 && tryMove(posX - 1, posY, rotation)) {
+    posX--;
+    lastInput = millis();
+  }
+  else if (xVal > 600 && tryMove(posX + 1, posY, rotation)) {
+    posX++;
+    lastInput = millis();
+  }
+  else if (digitalRead(JOY_BTN) == LOW) {
+    int newRotation = (rotation + 1) % 4;
+    if (tryMove(posX, posY, newRotation)) {
+      rotation = newRotation;
+      lastInput = millis();
+    }
+  }
+}
